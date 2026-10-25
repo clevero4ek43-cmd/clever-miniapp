@@ -1008,6 +1008,7 @@ app.get("/feed.xml", (req, res) => {
           <price>${price}</price>
           <currencyId>RUR</currencyId>
           <categoryId>1</categoryId>
+          <vendor>КЛЕВЕР</vendor>
           ${picture}
           <description>${escapeYml(description)}</description>
         </offer>`;
