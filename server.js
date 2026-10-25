@@ -953,6 +953,95 @@ app.get("/api/me", (req, res) => {
   });
 });
 
+
+function escapeYml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+app.get("/feed.xml", (req, res) => {
+  try {
+    const products = attachImages(
+      db.prepare(`
+        SELECT id, name, price, description,
+               short_description, image, in_stock
+        FROM products
+        WHERE visible = 1 AND price > 0
+        ORDER BY sort_order ASC, id DESC
+      `).all()
+    );
+
+    const origin = "https://clever37.ru";
+
+    const offers = products.map(product => {
+      const id = Number(product.id);
+      const url = `${origin}/product.html?id=${id}`;
+      const price = Number(product.price);
+      const available = Number(product.in_stock) === 1;
+
+      let picture = "";
+      const image = String(product.image || "").trim();
+
+      if (image && !image.startsWith("data:")) {
+        try {
+          const imageUrl = new URL(image, origin);
+          if (["http:", "https:"].includes(imageUrl.protocol)) {
+            picture = `<picture>${escapeYml(imageUrl.href)}</picture>`;
+          }
+        } catch (error) {
+          console.error("YML image error:", id, error);
+        }
+      }
+
+      const description = product.description ||
+                          product.short_description ||
+                          product.name;
+
+      return `
+        <offer id="${id}" available="${available}">
+          <name>${escapeYml(product.name)}</name>
+          <url>${escapeYml(url)}</url>
+          <price>${price}</price>
+          <currencyId>RUR</currencyId>
+          <categoryId>1</categoryId>
+          ${picture}
+          <description>${escapeYml(description)}</description>
+        </offer>`;
+    }).join("\n");
+
+    const date = new Date().toISOString()
+      .replace("T", " ")
+      .slice(0, 16);
+
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<yml_catalog date="${date}">
+  <shop>
+    <name>Салон цветов КЛЕВЕР</name>
+    <company>Салон цветов КЛЕВЕР</company>
+    <url>${origin}</url>
+    <currencies>
+      <currency id="RUR" rate="1"/>
+    </currencies>
+    <categories>
+      <category id="1">Цветы и букеты</category>
+    </categories>
+    <offers>
+      ${offers}
+    </offers>
+  </shop>
+</yml_catalog>`;
+
+    res.type("application/xml; charset=utf-8").send(xml);
+  } catch (error) {
+    console.error("YML feed error:", error);
+    res.status(500).send("Feed generation error");
+  }
+});
+
 app.get("/api/products", (_, res) => {
   const products = db.prepare(`
     SELECT
