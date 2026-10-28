@@ -1,0 +1,122 @@
+name: VK catalogue check (read only)
+
+on:
+  push:
+    branches: [vk-sync-test]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare site and VK catalogues
+        env:
+          VK_GROUP_ID: ${{ secrets.VK_GROUP_ID }}
+          VK_USER_TOKEN: ${{ secrets.VK_USER_TOKEN }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+
+          function report(lines) {
+            const output = lines.join('\n') + '\n';
+            process.stdout.write(output);
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, output);
+            }
+          }
+
+          async function readSiteProducts() {
+            const response = await fetch('https://clever37.ru/api/products', {
+              signal: AbortSignal.timeout(30000)
+            });
+            if (!response.ok) throw new Error(`Site HTTP ${response.status}`);
+            const products = await response.json();
+            if (!Array.isArray(products)) throw new Error('Unexpected site response');
+            return products.filter(product =>
+              Number.isInteger(Number(product.id)) &&
+              Number.isFinite(Number(product.price)) &&
+              Number(product.price) > 0
+            );
+          }
+
+          async function vkApi(method, params) {
+            const body = new URLSearchParams({
+              ...params,
+              access_token: process.env.VK_USER_TOKEN,
+              v: '5.199'
+            });
+            const response = await fetch(`https://api.vk.com/method/${method}`, {
+              method: 'POST',
+              headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+              body,
+              signal: AbortSignal.timeout(30000)
+            });
+            if (!response.ok) throw new Error(`VK HTTP ${response.status}`);
+            const data = await response.json();
+            if (data.error) {
+              throw new Error(`VK API error ${data.error.error_code}`);
+            }
+            return data.response;
+          }
+
+          async function readVkProducts(groupId) {
+            const items = [];
+            for (let offset = 0; offset < 10000; offset += 200) {
+              const page = await vkApi('market.get', {
+                owner_id: String(-groupId), count: '200', offset: String(offset)
+              });
+              if (!page || !Array.isArray(page.items)) {
+                throw new Error('Unexpected VK catalogue response');
+              }
+              items.push(...page.items);
+              if (items.length >= page.count || page.items.length < 200) return items;
+            }
+            throw new Error('VK catalogue exceeds the safety limit');
+          }
+
+          (async () => {
+            const site = await readSiteProducts();
+            report(['# КЛЕВЕР: проверка каталога', '',
+              `Товаров на сайте: ${site.length}.`]);
+
+            const groupId = Number(process.env.VK_GROUP_ID);
+            if (!process.env.VK_USER_TOKEN || !Number.isSafeInteger(groupId) || groupId <= 0) {
+              report(['Для сравнения с ВК ещё нужны VK_GROUP_ID и VK_USER_TOKEN.',
+                'Проверка завершена. Никаких изменений не внесено.']);
+              return;
+            }
+
+            const vk = await readVkProducts(groupId);
+            const siteById = new Map(site.map(product => [String(product.id), product]));
+            const matches = [];
+            for (const item of vk) {
+              const id = [item.external_id, item.sku]
+                .map(value => String(value ?? '').trim())
+                .find(value => siteById.has(value));
+              if (id) matches.push({site: siteById.get(id), vk: item});
+            }
+
+            const pricesDiffer = matches.filter(({site: product, vk: item}) => {
+              const amount = Number(item.price?.amount);
+              return Number.isFinite(amount) && amount !== Math.round(Number(product.price) * 100);
+            });
+
+            report(['', `Товаров в ВК: ${vk.length}.`,
+              `Однозначно сопоставлено по ID: ${matches.length}.`,
+              `Возможных расхождений цен: ${pricesDiffer.length}.`,
+              '', 'Примеры сопоставлений:']);
+            for (const {site: product, vk: item} of matches.slice(0, 5)) {
+              report([`- ${product.id}: сайт ${product.price} ₽, ВК ${item.price?.text ?? 'нет цены'}`]);
+            }
+            if (matches.length === 0 && vk.length > 0) {
+              report(['ВК не вернул ID сайта в external_id или sku. Автоматическое сопоставление пока невозможно.']);
+            }
+            report(['', 'Это только чтение. Цены и товары не изменены.']);
+          })().catch(error => {
+            console.error(`Проверка остановлена: ${error.message}`);
+            process.exitCode = 1;
+          });
+          NODE
