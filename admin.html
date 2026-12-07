@@ -145,6 +145,26 @@ button{border:0;border-radius:10px;padding:12px 18px;background:#35543d;color:#f
     </div>
 
     <div id="products-section">
+      
+<section class="panel">
+  <h2>Управление категориями</h2>
+
+  <label>
+    Название новой категории
+    <input id="new-category-name"
+           placeholder="Например, 8 Марта">
+  </label>
+
+  <div class="actions">
+    <button type="button" onclick="addCategory()">
+      + Добавить категорию
+    </button>
+  </div>
+
+  <div id="category-status" class="status"></div>
+  <div id="category-list"></div>
+</section>
+
       <section class="panel">
       <h2 id="form-title">Добавить товар</h2>
 
@@ -367,6 +387,7 @@ button{border:0;border-radius:10px;padding:12px 18px;background:#35543d;color:#f
           $("admin-panel").classList.remove("hidden");
 showSection("products");
           await Promise.all([
+            loadCategories(),
             loadProducts(),
             loadOrders()
           ]);
@@ -867,6 +888,55 @@ async function importFromFloria() {
   } finally {
     button.disabled = false;
     button.textContent = "Перенести товары";
+  }
+}
+
+async function loadCategories() {
+  const categories = await api("/api/admin/categories");
+
+  const selected = new Set(
+    [...document.querySelectorAll("#categories input:checked")]
+      .map(input => input.value)
+  );
+
+  $("categories").innerHTML = categories.map(category => `
+    <label>
+      <input
+        type="checkbox"
+        value="${escapeHtml(category.name)}"
+        ${selected.has(category.name) ? "checked" : ""}
+      >
+      ${escapeHtml(category.name)}
+    </label>
+  `).join("");
+
+  $("category-list").innerHTML = categories.map(category => `
+    <div style="padding:8px 0;border-bottom:1px solid #eee">
+      ${escapeHtml(category.name)}
+    </div>
+  `).join("");
+}
+
+async function addCategory() {
+  const name = $("new-category-name").value.trim();
+
+  if (!name) {
+    showStatus("category-status", "Введите название категории", true);
+    return;
+  }
+
+  try {
+    await api("/api/admin/categories", {
+      method: "POST",
+      body: JSON.stringify({ name })
+    });
+
+    $("new-category-name").value = "";
+    await loadCategories();
+
+    showStatus("category-status", "Категория добавлена!");
+  } catch (error) {
+    showStatus("category-status", error.message, true);
   }
 }
 
