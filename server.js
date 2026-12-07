@@ -84,6 +84,24 @@ db.exec(`
 `);
 
 
+const initialCategories = [
+  "Сборные букеты",
+  "Монобукеты",
+  "Розы",
+  "Композиции",
+  "Букеты невесты",
+  "Новый год"
+];
+
+const insertCategory = db.prepare(`
+  INSERT OR IGNORE INTO categories (name, sort_order)
+  VALUES (?, ?)
+`);
+
+initialCategories.forEach((name, index) => {
+  insertCategory.run(name, index);
+});
+
 function getColumns(tableName) {
   return db.prepare(`PRAGMA table_info(${tableName})`).all().map(row => row.name);
 }
