@@ -1072,6 +1072,61 @@ app.get("/feed.xml", (req, res) => {
   }
 });
 
+app.get("/api/categories", (_req, res) => {
+  const categories = db.prepare(`
+    SELECT id, name, sort_order
+    FROM categories
+    WHERE is_visible = 1
+    ORDER BY sort_order ASC, id ASC
+  `).all();
+
+  res.json(categories);
+});
+
+app.get("/api/admin/categories", requireAdmin, (_req, res) => {
+  const categories = db.prepare(`
+    SELECT id, name, is_visible, sort_order
+    FROM categories
+    ORDER BY sort_order ASC, id ASC
+  `).all();
+
+  res.json(categories);
+});
+
+app.post("/api/admin/categories", requireAdmin, (req, res) => {
+  const name = cleanText(req.body?.name, 80);
+
+  if (!name) {
+    return res.status(400).json({
+      error: "Укажите название категории"
+    });
+  }
+
+  const existing = db.prepare(
+    "SELECT id FROM categories WHERE name = ? COLLATE NOCASE"
+  ).get(name);
+
+  if (existing) {
+    return res.status(409).json({
+      error: "Такая категория уже существует"
+    });
+  }
+
+  const order = db.prepare(
+    "SELECT COALESCE(MAX(sort_order), -1) + 1 AS next FROM categories"
+  ).get().next;
+
+  const result = db.prepare(`
+    INSERT INTO categories (name, sort_order)
+    VALUES (?, ?)
+  `).run(name, order);
+
+  res.status(201).json({
+    success: true,
+    id: Number(result.lastInsertRowid)
+  });
+});
+
 app.get("/api/products", (_, res) => {
   const products = db.prepare(`
     SELECT
