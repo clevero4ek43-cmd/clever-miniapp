@@ -73,6 +73,17 @@ CREATE TABLE IF NOT EXISTS product_imports (
 );
 `);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    is_visible INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  );
+`);
+
+
 function getColumns(tableName) {
   return db.prepare(`PRAGMA table_info(${tableName})`).all().map(row => row.name);
 }
