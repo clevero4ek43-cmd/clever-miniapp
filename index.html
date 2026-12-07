@@ -2168,6 +2168,58 @@ createDeliveryIntervals();
     loadProducts();
   });
 });
+   
+async function loadCategories() {
+  try {
+    const response = await fetch("/api/categories", {
+      cache: "no-store"
+    });
+
+    if (!response.ok) {
+      throw new Error("Не удалось загрузить категории");
+    }
+
+    const categories = await response.json();
+    if (!Array.isArray(categories)) {
+      throw new Error("Неверный формат категорий");
+    }
+
+    const container = document.querySelector(".catalog-categories");
+    const names = ["Все", ...categories.map(item => item.name)];
+
+    container.replaceChildren();
+
+    names.forEach(name => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "category-button";
+      button.dataset.category = name;
+      button.textContent = name;
+
+      if (name === selectedCategory) {
+        button.classList.add("active");
+      }
+
+      button.addEventListener("click", () => {
+        selectedCategory = name;
+
+        container.querySelectorAll(".category-button").forEach(item => {
+          item.classList.remove("active");
+        });
+
+        button.classList.add("active");
+        loadProducts();
+      });
+
+      container.appendChild(button);
+    });
+  } catch (error) {
+    console.error("Ошибка загрузки категорий:", error);
+  }
+}
+
+loadCategories();
+ 
     loadProducts();
     renderCart();
 
